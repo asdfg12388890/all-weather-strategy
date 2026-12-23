@@ -1,0 +1,21 @@
+# 虚拟环境
+.venv/
+venv/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 备份文件
+*.bak
+*.backup
+
+# 系统与编辑器
+.DS_Store
+__MACOSX/
+.vscode/
+.idea/
+
+# Office 临时锁文件
+~$*

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全天候（风险平价）策略 · 汇报简报</title>
+<style>
+  :root{
+    --ink:#1f2a37; --sub:#5b6675; --line:#e6e9ef; --bg:#f5f7fa;
+    --brand:#1f3a5f; --brand2:#2f6f8f; --good:#1d7a55; --bad:#b3402f;
+    --card:#ffffff;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    color:var(--ink);background:var(--bg);line-height:1.65}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 24px}
+
+  header.hero{background:linear-gradient(135deg,var(--brand) 0%,var(--brand2) 100%);color:#fff;padding:44px 0 34px}
+  .tag{display:inline-block;font-size:13px;letter-spacing:.12em;border:1px solid rgba(255,255,255,.45);
+    border-radius:999px;padding:2px 12px;margin-bottom:14px}
+  header h1{font-size:28px;font-weight:700;letter-spacing:.02em}
+  header .meta{margin-top:10px;font-size:14px;color:rgba(255,255,255,.85)}
+
+  nav.toc{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line)}
+  nav.toc .wrap{display:flex;flex-wrap:wrap;gap:4px;padding:10px 24px}
+  nav.toc a{font-size:14px;color:var(--sub);text-decoration:none;padding:7px 12px;border-radius:8px}
+  nav.toc a:hover{background:#eef3f7;color:var(--brand)}
+
+  section{padding:30px 0 6px}
+  h2{font-size:19px;font-weight:700;color:var(--brand);margin-bottom:14px;
+    border-left:4px solid var(--brand2);padding-left:10px}
+  .lead{font-size:15px;color:var(--ink);background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:18px 20px}
+  .lead b{color:var(--brand)}
+
+  .legs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .leg{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--brand2);border-radius:14px;padding:18px 20px}
+  .leg h3{font-size:15px;margin-bottom:8px;color:var(--brand)}
+  .leg p{font-size:14px;color:var(--sub)}
+
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .card h3{font-size:16px;margin-bottom:10px}
+  .card.base h3{color:var(--brand)}
+  .card.bench h3{color:var(--sub)}
+  .row{display:flex;justify-content:space-between;font-size:14px;padding:5px 0;border-bottom:1px dashed var(--line)}
+  .row:last-child{border-bottom:none}
+  .row .k{color:var(--sub)}
+  .row .num{font-weight:600;font-variant-numeric:tabular-nums}
+  .good{color:var(--good)} .bad{color:var(--bad)}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .kpi .v{font-size:26px;font-weight:700;color:var(--brand)}
+  .kpi .l{font-size:13px;color:var(--sub);margin-top:2px}
+
+  figure{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px}
+  figure img{width:100%;height:auto;display:block;border-radius:8px}
+  figure figcaption{font-size:13px;color:var(--sub);margin-top:10px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid2 figure{margin-bottom:0}
+
+  ul.pts{list-style:none}
+  ul.pts li{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px 18px;margin-bottom:12px;font-size:14.5px}
+  ul.pts li b{color:var(--brand)}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .drop .card{border-top:3px solid var(--bad)}
+  .next .card{border-top:3px solid var(--good)}
+
+  .note{font-size:13px;color:var(--sub);background:#eef3f7;border-radius:10px;padding:14px 18px}
+  footer{padding:26px 0 40px;font-size:12.5px;color:var(--sub)}
+
+  @media (max-width:860px){
+    .kpis,.cards,.legs,.split,.grid2{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <span class="tag">资产配置 · 风险平价 / 全天候</span>
+    <h1>全天候策略汇报简报</h1>
+    <div class="meta">区间：2006-01-18 至 2026-10-09，共 5032 个交易日　|　季度再平衡　|　目标波动 6%　|　无杠杆　|　单边交易成本 20bp</div>
+  </div>
+</header>
+
+<nav class="toc">
+  <div class="wrap">
+    <a href="#s1">① 思路与资产</a>
+    <a href="#s2">② 配置与规则</a>
+    <a href="#s3">③ 指标对比</a>
+    <a href="#s4">④ 图表表现</a>
+    <a href="#s5">⑤ 取舍与下一步</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <section id="s1">
+    <h2>一、策略思路与资产布局</h2>
+    <div class="lead" style="margin-bottom:16px">
+      全天候不预测市场涨跌，按<b>增长、通胀</b>两个维度划分四类宏观环境，把风险分散到在不同环境下表现互补的资产上；同一资产可跨环境分布，目标是压波动、控回撤，而非追求高收益。
+    </div>
+    <div class="legs">
+      <div class="leg">
+        <h3>增长腿 · 顺周期</h3>
+        <p>沪深300、中证500（大盘 / 中盘股票），沪铜（工业金属，跟随全球经济增长）。</p>
+      </div>
+      <div class="leg">
+        <h3>避险腿 · 增长下行</h3>
+        <p>国债（中债新综合财富总值指数），增长走弱、利率下行时提供对冲。</p>
+      </div>
+      <div class="leg">
+        <h3>通胀腿 · 抗通胀</h3>
+        <p>黄金、南华商品指数、豆粕（农产品，与工业品走势不同步）。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="s2">
+    <h2>二、配置方法与交易规则</h2>
+    <div class="cards">
+      <div class="card base">
+        <h3>风险平价：按风险而非资金分配</h3>
+        <p style="font-size:14px;color:var(--sub)">让每类资产对组合的风险贡献尽量相等。债券波动低，要担起同等风险就得配更多资金——国债占近六成权重是机制结果，不是偏好债券。单类资产不超 60% 上限，防止组合退化成单一资产主导。</p>
+      </div>
+      <div class="card">
+        <h3>关键规则</h3>
+        <ul class="pts" style="margin-top:4px">
+          <li style="padding:6px 0;border-radius:0;margin-bottom:4px">不加杠杆；目标波动 6% 仅作风险上限，不做收益补足。</li>
+          <li style="padding:6px 0;border-radius:0;margin-bottom:4px">趋势过滤：权益跌破 200 日均线收缩到四成，压尾部回撤。</li>
+          <li style="padding:6px 0;border-radius:0;margin-bottom:4px">季度日历再平衡，单边成本 20bp；前 252 日为预热期不计绩效。</li>
+        </ul>
+      </div>
+      <div class="card bench">
+        <h3>对照基准</h3>
+        <p style="font-size:14px;color:var(--sub)">60/40 股债组合代表按资金分配的传统做法；仅沪深300 代表完全不分散。三者成本、再平衡、预热口径拉齐，保证可比。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="s3">
+    <h2>三、核心结论与指标对比</h2>
+    <div class="lead">
+      推荐版（七资产扩池 + 趋势过滤）实现 <b>年化 7.20%</b>、<b>波动 5.13%</b>、<b>夏普 0.93</b>、<b>最大回撤 -13.85%</b>、卡玛 0.52。
+      五资产基线年化 7.17%、回撤 -16.34%；同期 60/40 组合年化 8.13%、回撤 -63.40%，沪深300 年化 9.91%、回撤 -72.04%。
+      策略收益略低于两类基准，但波动约为纯权益的五分之一、回撤约为其四分之一，风险调整后收益占优。
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="v">7.20%</div><div class="l">年化收益</div></div>
+      <div class="kpi"><div class="v">5.13%</div><div class="l">年化波动</div></div>
+      <div class="kpi"><div class="v">0.93</div><div class="l">夏普比率</div></div>
+      <div class="kpi"><div class="v">-13.85%</div><div class="l">最大回撤</div></div>
+    </div>
+    <div class="cards" style="margin-top:16px">
+      <div class="card base">
+        <h3>推荐版（七资产+趋势）</h3>
+        <div class="row"><span class="k">累计收益</span><span class="num good">300.73%</span></div>
+        <div class="row"><span class="k">年化收益</span><span class="num">7.20%</span></div>
+        <div class="row"><span class="k">年化波动</span><span class="num good">5.13%</span></div>
+        <div class="row"><span class="k">夏普比率</span><span class="num good">0.93</span></div>
+        <div class="row"><span class="k">索提诺比率</span><span class="num">1.25</span></div>
+        <div class="row"><span class="k">最大回撤</span><span class="num good">-13.85%</span></div>
+        <div class="row"><span class="k">卡玛比率</span><span class="num">0.52</span></div>
+        <div class="row"><span class="k">日胜率</span><span class="num">55.93%</span></div>
+        <div class="row"><span class="k">年化换手</span><span class="num">0.42</span></div>
+      </div>
+      <div class="card bench">
+        <h3>五资产基线（标尺）</h3>
+        <div class="row"><span class="k">累计收益</span><span class="num">298.24%</span></div>
+        <div class="row"><span class="k">年化收益</span><span class="num">7.17%</span></div>
+        <div class="row"><span class="k">年化波动</span><span class="num">5.46%</span></div>
+        <div class="row"><span class="k">夏普比率</span><span class="num">0.87</span></div>
+        <div class="row"><span class="k">索提诺比率</span><span class="num">1.16</span></div>
+        <div class="row"><span class="k">最大回撤</span><span class="num">-16.34%</span></div>
+        <div class="row"><span class="k">卡玛比率</span><span class="num">0.44</span></div>
+        <div class="row"><span class="k">日胜率</span><span class="num">55.93%</span></div>
+        <div class="row"><span class="k">年化换手</span><span class="num">0.36</span></div>
+      </div>
+      <div class="card bench">
+        <h3>60/40 股债组合</h3>
+        <div class="row"><span class="k">累计收益</span><span class="num">376.14%</span></div>
+        <div class="row"><span class="k">年化收益</span><span class="num">8.13%</span></div>
+        <div class="row"><span class="k">年化波动</span><span class="num bad">19.94%</span></div>
+        <div class="row"><span class="k">夏普比率</span><span class="num">0.29</span></div>
+        <div class="row"><span class="k">索提诺比率</span><span class="num">0.36</span></div>
+        <div class="row"><span class="k">最大回撤</span><span class="num bad">-63.40%</span></div>
+        <div class="row"><span class="k">卡玛比率</span><span class="num">0.13</span></div>
+        <div class="row"><span class="k">日胜率</span><span class="num">53.09%</span></div>
+      </div>
+      <div class="card bench">
+        <h3>仅沪深300</h3>
+        <div class="row"><span class="k">累计收益</span><span class="num">559.52%</span></div>
+        <div class="row"><span class="k">年化收益</span><span class="num">9.91%</span></div>
+        <div class="row"><span class="k">年化波动</span><span class="num bad">25.19%</span></div>
+        <div class="row"><span class="k">夏普比率</span><span class="num">0.30</span></div>
+        <div class="row"><span class="k">索提诺比率</span><span class="num">0.38</span></div>
+        <div class="row"><span class="k">最大回撤</span><span class="num bad">-72.04%</span></div>
+        <div class="row"><span class="k">卡玛比率</span><span class="num">0.14</span></div>
+        <div class="row"><span class="k">日胜率</span><span class="num">52.99%</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="s4">
+    <h2>四、净值、回撤与年度表现</h2>
+    <figure>
+      <img src="assets/final_nav.png" alt="基线、推荐版与基准净值曲线">
+      <figcaption>图 1　基线、推荐版与两类基准累计净值（初始净值 1，对数坐标）：推荐版曲线最平稳，回撤段明显浅于两个基准。</figcaption>
+    </figure>
+    <div class="grid2">
+      <figure>
+        <img src="assets/final_drawdown.png" alt="回撤曲线对比">
+        <figcaption>图 2　回撤序列：推荐版最深 -13.85%，基线 -16.34%，60/40 与沪深300 分别为 -63.40%、-72.04%。</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/final_annual.png" alt="分年度收益">
+        <figcaption>图 3　推荐版分年度收益：21 个年度中仅 2008、2011、2013 三年为负。</figcaption>
+      </figure>
+    </div>
+    <figure>
+      <img src="assets/final_weight.png" alt="推荐版持仓权重演变">
+      <figcaption>图 4　推荐版持仓权重演变：债券贴近 60% 上限，黄金、商品、铜、豆粕与两类权益按风险平价动态再平衡。</figcaption>
+    </figure>
+  </section>
+
+  <section id="s5">
+    <h2>五、取舍与下一步</h2>
+    <div class="split">
+      <div class="drop">
+        <div class="card">
+          <h3>已尝试、未采纳</h3>
+          <ul class="pts" style="margin-top:4px">
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px"><b>加杠杆 1.2 倍：</b>无增益，仅增加成本，年化换手翻倍到 0.77。</li>
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px"><b>宏观象限倾斜：</b>样本内无改善，月度因子样本偏短。</li>
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px"><b>高频触发交易：</b>极端行情下过度交易，已改回季度调仓。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="next">
+        <div class="card">
+          <h3>下一步方向</h3>
+          <ul class="pts" style="margin-top:4px">
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px">补长宏观因子序列，纳入更多低相关资产，继续分散风险。</li>
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px">补齐期权数据后评估尾部对冲，专门压缩危机段回撤。</li>
+            <li style="padding:8px 0;border-radius:0;margin-bottom:6px">上模拟盘做样本外验证，再决定是否进入实盘。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <ul class="pts" style="margin-top:16px">
+      <li><b>稳健性：</b>对再平衡频率、目标波动、回看窗口共扫描 36 组参数，夏普落在 0.70–1.02、回撤 -17.2%～-13.6%，结论不依赖单一最优参数。</li>
+    </ul>
+    <div class="note" style="margin-top:12px">
+      口径说明：权益使用全收益指数，债券使用新综合财富（总值）指数；组合不加杠杆；季度日历调仓；单边成本 20bp；夏普、索提诺以区间平均 1Y 国债收益率 2.41% 为无风险利率。宏观因子月度、2008 年起才连续，严格因子风险平价样本偏短；原油样本偏短、美股数据为空已剔除。趋势层为右侧跟随，样本外仍待模拟盘验证。本简报为内部研究回测结果，不构成投资建议。
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="wrap">全天候策略 · 汇报简报　|　编制：韩煦　|　2026-12-22</div>
+</footer>
+
+<script>
+  const links = document.querySelectorAll('nav.toc a');
+  const secs = [...links].map(a => document.querySelector(a.getAttribute('href')));
+  const onScroll = () => {
+    let idx = 0;
+    secs.forEach((s, i) => { if (s && s.getBoundingClientRect().top < 120) idx = i; });
+    links.forEach((a, i) => a.style.color = i === idx ? '#1f3a5f' : '');
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+</script>
+</body>
+</html>
