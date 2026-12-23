@@ -67,7 +67,13 @@
     "trend_equity": [
       "沪深300",
       "中证500"
-    ]
+    ],
+    "erp": {
+      "enable": true,
+      "val_col": "pe_ttm_300",
+      "signal": "pct",
+      "tilt": 0.3
+    }
   },
   "benchmark": {
     "沪深300": 0.6,

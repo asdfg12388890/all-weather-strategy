@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """ERP 股债性价比信号（全天候增强层 P0）。
 
+【正式采用口径】PE-TTM + 扩展历史分位（val_col=pe_ttm_300, signal=pct, tilt=0.3）。
+PB 口径、Z-score 口径仅在 compare_erp_v2.py 中做对照实验，不进正式流程；
+三版回测差异在千分级，PE-分位两段样本均小幅领先或持平，故固定为此口径。
+
 定义：
     盈利收益率 EY = 100 / PE(TTM)          （单位 %）
     ERP = EY - 10Y 国债收益率(y10, %)      （股票相对债券的超额盈利收益率）
@@ -47,20 +51,49 @@ def expanding_pctrank(s: pd.Series, min_history: int = 24) -> pd.Series:
     return out
 
 
+def expanding_zscore(s: pd.Series, min_history: int = 24, cap: float = 2.0) -> pd.Series:
+    """扩展窗口标准化偏离：z=(ERP-均值)/标准差，裁剪到 [-cap,cap]，再线性映射到 [0,1]。
+
+    与分位同量纲（q 越大越偏便宜），前 min_history 期记 NaN。只用截至当月历史，防未来函数。
+    """
+    out = pd.Series(np.nan, index=s.index, dtype=float)
+    window: list[float] = []
+    for dt, v in s.items():
+        if pd.isna(v):
+            continue
+        window.append(float(v))
+        if len(window) >= min_history:
+            arr = np.asarray(window)
+            mu = arr.mean()
+            sd = arr.std(ddof=0)
+            z = (v - mu) / sd if sd > 1e-9 else 0.0
+            z = float(np.clip(z, -cap, cap))
+            out[dt] = (z / cap + 1.0) / 2.0
+    return out
+
+
 def erp_series(
     valuation: pd.DataFrame,
     macro: pd.DataFrame,
-    pe_col: str = "pe_ttm_300",
+    val_col: str = "pe_ttm_300",
     y10_col: str = "y10",
+    signal: str = "pct",
 ) -> pd.DataFrame:
-    """返回月度表：pe, ey, y10, erp, q（扩展分位）。"""
+    """返回月度表：val, ey, y10, erp, q（统一信号列，[0,1]，越大越偏便宜）。
+
+    val_col: 估值列（pe_ttm_300 / pb_300 等）。
+    signal: pct=扩展历史分位；z=扩展窗口 Z-score 映射。
+    """
     y10 = _monthly_yield(macro, y10_col)
-    pe = pd.to_numeric(valuation[pe_col], errors="coerce")
-    pe_m = pe.resample("ME").last()
-    df = pd.DataFrame({"pe": pe_m, "y10": y10}).dropna(subset=["pe", "y10"])
-    df["ey"] = 100.0 / df["pe"]
+    val = pd.to_numeric(valuation[val_col], errors="coerce")
+    val_m = val.resample("ME").last()
+    df = pd.DataFrame({"val": val_m, "y10": y10}).dropna(subset=["val", "y10"])
+    df["ey"] = 100.0 / df["val"]
     df["erp"] = df["ey"] - df["y10"]
-    df["q"] = expanding_pctrank(df["erp"])
+    if signal == "z":
+        df["q"] = expanding_zscore(df["erp"])
+    else:
+        df["q"] = expanding_pctrank(df["erp"])
     return df
 
 

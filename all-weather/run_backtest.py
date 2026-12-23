@@ -56,7 +56,31 @@ def main() -> int:
     os.chdir(base)
     prices = load_prices(cfg)
 
-    strategy = run_backtest(prices, cfg["strategy"])
+    strategy_cfg = cfg["strategy"]
+    erp_budgets = None
+    erp_cfg = strategy_cfg.get("erp") or {}
+    if erp_cfg.get("enable"):
+        from aw.erp import build_erp_budgets, erp_series, load_valuation
+
+        csv_dir = cfg.get("csv_dir", "data")
+        macro_e = pd.read_csv(os.path.join(base, csv_dir, "macro.csv"), encoding="utf-8-sig")
+        macro_e["date"] = pd.to_datetime(macro_e["date"])
+        macro_e = macro_e.set_index("date").sort_index()
+        valuation = load_valuation(os.path.join(base, erp_cfg.get("valuation_file", os.path.join(csv_dir, "valuation.csv"))))
+        erp = erp_series(
+            valuation,
+            macro_e,
+            val_col=erp_cfg.get("val_col", "pe_ttm_300"),
+            signal=erp_cfg.get("signal", "pct"),
+        )
+        equity = strategy_cfg.get("trend_equity", [])
+        erp_budgets = build_erp_budgets(
+            list(prices.columns), erp, equity, tilt=erp_cfg.get("tilt", 0.3)
+        )
+        print(f"[erp] 固定口径已启用：{erp_cfg.get('val_col')} / {erp_cfg.get('signal')} / "
+              f"tilt {erp_cfg.get('tilt', 0.3)}，月度样本 {erp['q'].notna().sum()}")
+
+    strategy = run_backtest(prices, strategy_cfg, budgets=erp_budgets)
 
     bench_w = cfg.get("benchmark", {})
     benchmarks = {"60/40": buy_and_hold(prices, bench_w, cfg["strategy"].get("cost_bps", 20))}

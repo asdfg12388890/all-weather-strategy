@@ -47,14 +47,14 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
 # 1) 本地 CSV
 # ----------------------------------------------------------------------------
 
-def load_from_csv(csv_dir: str, assets: list[dict]) -> pd.DataFrame:
+def load_from_csv(csv_dir: str, assets: list[dict], panel_file: str | None = None) -> pd.DataFrame:
     """读取本地数据。
 
     支持两种排布：
-    - 面板式：csv_dir/panel.csv，第一列日期，其余每个资产一列（列名=资产名称）
+    - 面板式：csv_dir/<panel_file 或 panel.csv>，第一列日期，其余每个资产一列（列名=资产名称）
     - 单文件式：csv_dir/<code>.csv 或 csv_dir/<name>.csv，含日期与收盘价两列
     """
-    panel_path = os.path.join(csv_dir, "panel.csv")
+    panel_path = os.path.join(csv_dir, panel_file or "panel.csv")
     if os.path.exists(panel_path):
         raw = pd.read_csv(panel_path)
         date_col = raw.columns[0]
@@ -226,7 +226,7 @@ def load_prices(cfg: dict) -> pd.DataFrame:
 
     if panel is None and mode in ("csv", "auto") and os.path.isdir(csv_dir):
         try:
-            panel = load_from_csv(csv_dir, assets)
+            panel = load_from_csv(csv_dir, assets, panel_file=cfg.get("panel_file"))
             print(f"[data] 本地 CSV 载入成功：{panel.shape[0]} 行")
         except Exception as exc:  # noqa: BLE001
             if mode == "csv":
