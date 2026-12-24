@@ -46,7 +46,7 @@ def plot_drawdown(navs: dict[str, pd.Series], path: str) -> None:
 
 
 def plot_weights(result: pd.DataFrame, path: str) -> None:
-    cols = [c for c in result.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav")]
+    cols = [c for c in result.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav", "interest", "exposure", "cash")]
     w = result[cols]
     fig, ax = plt.subplots(figsize=(11, 4.6))
     ax.stackplot(w.index, [w[c].to_numpy() for c in cols], labels=cols, alpha=0.85)
@@ -137,7 +137,7 @@ def write_outputs(
     md.append("")
     md.append("## 平均权重")
     md.append("")
-    cols = [c for c in strategy.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav")]
+    cols = [c for c in strategy.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav", "interest", "exposure", "cash")]
     md.append("，".join(f"{c} {strategy[c].mean():.1%}" for c in cols))
     md.append("")
     md.append("## 图表")
@@ -201,10 +201,10 @@ def _write_html(out_dir, strategy, benchmarks, config, table, chart_dir, rf: flo
             ("03_权重.png", "目标权重演变"),
             ("04_年度收益.png", "分年度收益对比"),
         ]
-        if os.path.exists(os.path.join(chart_dir, f))
+        if os.path.exists(os.path.join(chart_dir, f)))
     )
 
-    wcols = [c for c in strategy.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav")]
+    wcols = [c for c in strategy.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav", "interest", "exposure", "cash")]
     avg_w = " · ".join(f"{c} {strategy[c].mean():.1%}" for c in wcols)
 
     html = f"""<!doctype html>
