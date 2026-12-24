@@ -14,7 +14,7 @@
     {"name": "豆粕", "code": "M", "kind": "index", "note": "豆粕指数"}
   ],
   "strategy": {
-    "mode": "erc",
+    "mode": "dual_erc",
     "vol_target": 0.06,
     "max_leverage": 1.0,
     "max_weight": 0.6,

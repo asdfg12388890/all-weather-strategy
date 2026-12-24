@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""固化推荐版：七资产扩池 + 趋势 MA200 弱势权益折0.4；生成对照产物。"""
+"""固化推荐版：七资产扩池 + 双层 ERC + 趋势 MA200 弱势权益折0.4；生成对照产物。"""
 import json
 import os
 
@@ -26,8 +26,9 @@ rf = 0.0241
 
 # 基线：五资产 ERC
 res_base = run_backtest(base_panel, base_s)
-# 推荐版：七资产 + 趋势 MA200 折0.4 + ERP 估值层 + 合成风险指数防御层
-final_s = {**base_s, "trend_enable": True, "trend_lookback": 200, "trend_haircut": 0.4,
+# 推荐版：七资产 + 双层 ERC + 趋势 MA200 折0.4 + ERP 估值层 + 合成风险指数防御层
+final_s = {**base_s, "mode": "dual_erc", "trend_enable": True,
+           "trend_lookback": 200, "trend_haircut": 0.4,
            "trend_equity": ["沪深300", "中证500"]}
 
 macro = pd.read_csv("data/macro.csv", encoding="utf-8-sig")
@@ -49,9 +50,9 @@ bench6040 = buy_and_hold(panel7, cfg["benchmark"], base_s.get("cost_bps", 20))
 bench300 = buy_and_hold(panel7, {"沪深300": 1.0}, 0)
 
 os.makedirs("output_v2/charts", exist_ok=True)
-plot_equity({"五资产基线": res_base["nav"], "推荐版(七资产+趋势)": res_final["nav"],
+plot_equity({"五资产基线": res_base["nav"], "推荐版(七资产+双层ERC+趋势)": res_final["nav"],
              "60/40": bench6040["nav"], "沪深300": bench300["nav"]}, "output_v2/charts/final_nav.png")
-plot_drawdown({"五资产基线": res_base["nav"], "推荐版(七资产+趋势)": res_final["nav"],
+plot_drawdown({"五资产基线": res_base["nav"], "推荐版(七资产+双层ERC+趋势)": res_final["nav"],
                "60/40": bench6040["nav"], "沪深300": bench300["nav"]}, "output_v2/charts/final_drawdown.png")
 plot_weights(res_final, "output_v2/charts/final_weight.png")
 plot_yearly(res_final["nav"], bench6040["nav"], "output_v2/charts/final_annual.png")

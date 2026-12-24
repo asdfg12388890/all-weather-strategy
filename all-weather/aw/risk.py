@@ -151,6 +151,58 @@ def erc_weights(
     return _cap_normalize(w, max_w, min_w)
 
 
+def dual_layer_erc_weights(
+    returns: pd.DataFrame,
+    budget: np.ndarray | None = None,
+    cov_method: str = "ewma",
+    halflife: int = 126,
+    max_w: float = 1.0,
+    min_w: float = 0.0,
+) -> np.ndarray:
+    """双层等风险贡献：静态四象限内 ERC，象限间再做 ERC。
+
+    四象限只用于资产分组，不预测宏观状态，四个象限始终同时参与配置：
+    过热=股票+商品+铜，复苏=股票+国债，滞胀=黄金+商品+豆粕，衰退=国债+黄金。
+    先在各象限内按风险预算求 ERC，再把象限视为组合资产求外层 ERC，
+    最后施加单资产上下限。ERP 预算仅作用于象限内，外层仍为风险等权。
+    """
+    quadrants = {
+        "过热": ["沪深300", "中证500", "商品", "沪铜"],
+        "复苏": ["沪深300", "中证500", "国债"],
+        "滞胀": ["黄金", "商品", "豆粕"],
+        "衰退": ["国债", "黄金"],
+    }
+    cols = list(returns.columns)
+    cov = estimate_cov(returns, cov_method, halflife)
+    quad_rets: dict[str, np.ndarray] = {}
+    quad_inner: dict[str, tuple[list[int], np.ndarray]] = {}
+    for name, members in quadrants.items():
+        idx = [cols.index(a) for a in members if a in cols]
+        if len(idx) < 2:
+            continue
+        qcov = cov.iloc[idx, idx].to_numpy()
+        if budget is None:
+            qbudget = None
+        else:
+            qbudget = np.asarray(budget, dtype=float)[idx]
+            qbudget = qbudget / qbudget.sum() if qbudget.sum() > 0 else None
+        w_in = erc_weights(qcov, budget=qbudget, min_w=0.0, max_w=1.0)
+        quad_inner[name] = (idx, w_in)
+        quad_rets[name] = returns.iloc[:, idx].to_numpy() @ w_in
+
+    if not quad_inner:
+        return erc_weights(cov.to_numpy(), budget=budget, min_w=min_w, max_w=max_w)
+
+    qr = pd.DataFrame(quad_rets, index=returns.index)
+    outer = erc_weights(estimate_cov(qr, cov_method, halflife).to_numpy())
+    outer_map = dict(zip(qr.columns, outer))
+    w = np.zeros(len(cols))
+    for name, (idx, w_in) in quad_inner.items():
+        for j, i in enumerate(idx):
+            w[i] += outer_map[name] * w_in[j]
+    return _cap_normalize(w, max_w, min_w)
+
+
 def portfolio_vol(w: np.ndarray, cov: np.ndarray) -> float:
     return float(np.sqrt(max(w @ np.asarray(cov) @ w, 0.0)))
 
@@ -195,6 +247,11 @@ def target_weights(
 
     if mode == "erc":
         w = erc_weights(cov, budget=budget, min_w=min_w, max_w=max_w)
+    elif mode == "dual_erc":
+        w = dual_layer_erc_weights(
+            returns, budget=budget, cov_method=cov_method,
+            halflife=halflife, max_w=max_w, min_w=min_w,
+        )
     elif mode == "inv_vol":
         w = inverse_vol_weights(cov)
     elif mode == "equal":
