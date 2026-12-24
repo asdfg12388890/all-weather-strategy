@@ -5,48 +5,13 @@
   "csv_dir": "data",
   "cache_dir": "data/cache",
   "assets": [
-    {
-      "name": "沪深300",
-      "code": "H00300",
-      "kind": "index",
-      "note": "中证沪深300全收益指数"
-    },
-    {
-      "name": "中证500",
-      "code": "H00905",
-      "kind": "index",
-      "note": "中证中证500全收益指数"
-    },
-    {
-      "name": "国债",
-      "code": "CBA00101",
-      "kind": "index",
-      "note": "中债-新综合财富(总值)指数"
-    },
-    {
-      "name": "黄金",
-      "code": "AU9999",
-      "kind": "index",
-      "note": "上海金AU9999"
-    },
-    {
-      "name": "商品",
-      "code": "NH0100",
-      "kind": "index",
-      "note": "南华商品指数"
-    },
-    {
-      "name": "沪铜",
-      "code": "CU",
-      "kind": "index",
-      "note": "沪铜期货指数"
-    },
-    {
-      "name": "豆粕",
-      "code": "M",
-      "kind": "index",
-      "note": "豆粕指数"
-    }
+    {"name": "沪深300", "code": "H00300", "kind": "index", "note": "中证沪深300全收益指数"},
+    {"name": "中证500", "code": "H00905", "kind": "index", "note": "中证中证500全收益指数"},
+    {"name": "国债", "code": "CBA00101", "kind": "index", "note": "中债-新综合财富(总值)指数"},
+    {"name": "黄金", "code": "AU9999", "kind": "index", "note": "上海金AU9999"},
+    {"name": "商品", "code": "NH0100", "kind": "index", "note": "南华商品指数"},
+    {"name": "沪铜", "code": "CU", "kind": "index", "note": "沪铜期货指数"},
+    {"name": "豆粕", "code": "M", "kind": "index", "note": "豆粕指数"}
   ],
   "strategy": {
     "mode": "erc",
@@ -64,15 +29,24 @@
     "trend_enable": true,
     "trend_lookback": 200,
     "trend_haircut": 0.4,
-    "trend_equity": [
-      "沪深300",
-      "中证500"
-    ],
+    "trend_equity": ["沪深300", "中证500"],
     "erp": {
       "enable": true,
       "val_col": "pe_ttm_300",
       "signal": "pct",
       "tilt": 0.3
+    },
+    "risk_index": {
+      "enable": true,
+      "mode": "vol_corr_max",
+      "vol_window": 90,
+      "corr_window": 60,
+      "min_periods": 252,
+      "thr_on": 0.82,
+      "thr_off": 0.70,
+      "max_cut": 0.35,
+      "hold": 20,
+      "smooth": 5
     }
   },
   "benchmark": {
