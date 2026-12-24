@@ -1,4 +1,9 @@
-"""回测引擎：日频推进、按日历或偏离阈值再平衡、计交易成本。"""
+"""回测引擎：日频推进、按日历或偏离阈值再平衡、计交易成本与杠杆融资利息。
+
+杠杆口径（修复后）：调仓日由 ``vol_scalar`` 设定目标杠杆 L；非调仓日相对权重随行情
+漂移后归一化，再乘维持杠杆 L，不再把组合压回满仓 1。超额杠杆部分（L-1）可按
+``lever_rate`` 计提日融资利息。原归一化导致目标杠杆只在调仓当天生效一天的缺陷已修复。
+"""
 
 from __future__ import annotations
 
@@ -27,13 +32,15 @@ def run_backtest(
     budgets: pd.DataFrame | None = None,
     exposure: pd.Series | None = None,
     rf_daily: pd.Series | None = None,
+    lever_rate: float = 0.0,
 ) -> pd.DataFrame:
-    """返回逐日记录：净值、权重、杠杆、换手、成本。
+    """返回逐日记录：净值、权重、杠杆、换手、成本、融资利息。
 
     budgets：可选的月度风险预算表（行=日期，列=资产）。给出时 ERC 按该预算分配，
     对应"四象限动态倾斜"版本；不给则是经典等风险贡献。
     exposure：可选的每日冒险比例（0~1），风险指数控回撤层用；缺省 1.0 满仓。
     rf_daily：现金腿日收益序列，exposure<1 时空仓部分按此计息；缺省 0。
+    lever_rate：超额杠杆部分的年化融资利率（小数），按日计提；0 表示不计利息。
     """
     rets = prices.pct_change().replace([np.inf, -np.inf], np.nan).dropna()
     if rets.empty:
@@ -70,11 +77,6 @@ def run_backtest(
             raise ValueError("固定权重之和必须为正")
         base = base / base.sum()
 
-    w = None
-    target = None
-    s_prev = 1.0
-    records = []
-
     def budget_at(date) -> np.ndarray | None:
         if budgets is None:
             return None
@@ -84,64 +86,85 @@ def run_backtest(
         row = budgets.loc[idx[-1]].reindex(assets).fillna(0.0).to_numpy()
         return row / row.sum() if row.sum() > 0 else None
 
+    def solve_weights(hist: pd.DataFrame, date) -> tuple[np.ndarray, float]:
+        cov_df = estimate_cov(hist, method=cov_method, halflife=halflife)
+        w = target_weights(
+            hist, mode, min_w, max_w, cov_method, halflife,
+            budget_at(date),
+        ).to_numpy()
+        if trend_enable:
+            w_series = trend_haircut_weights(
+                pd.Series(w, index=assets), prices, date,
+                trend_lookback, trend_equity, trend_haircut,
+            )
+            w = w_series.to_numpy()
+        if vol_target:
+            L = vol_scalar(pd.Series(w, index=assets), cov_df, float(vol_target), max_lev)
+        else:
+            L = 1.0
+        return w, L
+
+    g = None  # 杠杆权重（和为 L）
+    cur_L = 1.0
+    target = None
+    s_prev = 1.0
+    records = []
+
     for t, date in enumerate(rets.index):
         r = rets.iloc[t].to_numpy(dtype=float)
         s_t = float(exposure_s.iloc[t])
         cash_r = float(cash_s.iloc[t])
 
-        if w is None:
-            # 首个交易日建仓：用调仓日之前的历史估权重，不足则等权
-            if t >= lookback // 2 and fixed_weights is None:
+        if g is None:
+            if fixed_weights is not None:
+                g = base.to_numpy()
+                cur_L = 1.0
+            elif t >= lookback // 2:
                 hist = rets.iloc[max(0, t - lookback):t]
-                w = target_weights(hist, mode, min_w, max_w, cov_method, halflife, budget_at(date)).to_numpy()
-                cov_df = estimate_cov(hist, cov_method, halflife)
-                if vol_target:
-                    w = w * vol_scalar(pd.Series(w, index=assets), cov_df, float(vol_target), max_lev)
-            elif fixed_weights is not None:
-                w = base.to_numpy()
+                w0, L0 = solve_weights(hist, date)
+                g = w0 * L0
+                cur_L = L0
             else:
-                w = np.full(len(assets), 1.0 / len(assets))
+                g = np.full(len(assets), 1.0 / len(assets))
+                cur_L = 1.0
 
-        # 权重随行情自然漂移（风险资产内部归一化）
-        w_drift = w * (1.0 + r)
-        if w_drift.sum() > 0:
-            w_drift = w_drift / w_drift.sum()
+        # 相对权重随行情漂移（归一化到 1），杠杆维持上一日目标 L，不再被压回 1
+        w_rel = g / g.sum() if g.sum() > 0 else g
+        w_rel = w_rel * (1.0 + r)
+        w_rel = np.where(w_rel > 0, w_rel, 0.0)
+        w_rel = w_rel / w_rel.sum() if w_rel.sum() > 0 else w_rel
+        g_drift = w_rel * cur_L
 
-        port_r = s_t * float(w @ r) + (1.0 - s_t) * cash_r
+        lever = max(cur_L - 1.0, 0.0)
+        interest = lever * lever_rate / 252.0
+
+        gross_r = float(g_drift @ r)
+        port_r = s_t * (gross_r - interest) + (1.0 - s_t) * cash_r
 
         turnover = 0.0
         cost_today = 0.0
-        lev = s_t
-
         need_rebal = False
         if date in sched and t >= lookback:
             need_rebal = True
         elif drift_thr is not None and target is not None:
-            if float(np.max(np.abs(w_drift - target))) > float(drift_thr):
+            if float(np.max(np.abs(w_rel - target))) > float(drift_thr):
                 need_rebal = True
 
         if need_rebal:
             if fixed_weights is not None:
                 new_w = base.to_numpy().copy()
+                L = 1.0
             else:
                 hist = rets.iloc[max(0, t - lookback + 1): t + 1]
-                new_w = target_weights(hist, mode, min_w, max_w, cov_method, halflife, budget_at(date)).to_numpy()
-                if trend_enable:
-                    w_series = trend_haircut_weights(
-                        pd.Series(new_w, index=assets), prices, date,
-                        trend_lookback, trend_equity, trend_haircut,
-                    )
-                    new_w = w_series.to_numpy()
-                if vol_target:
-                    cov_df = estimate_cov(hist, cov_method, halflife)
-                    new_w = new_w * vol_scalar(pd.Series(new_w, index=assets), cov_df, float(vol_target), max_lev)
-            turnover = float(np.abs(s_t * new_w - s_prev * w_drift).sum())
+                new_w, L = solve_weights(hist, date)
+            g_new = new_w * L
+            turnover = float(np.abs(s_t * g_new - s_prev * g_drift).sum())
             cost_today = turnover * cost
-            w = new_w
+            g = g_new
+            cur_L = L
             target = new_w.copy()
-            lev = s_t
         else:
-            w = w_drift
+            g = g_drift
 
         s_prev = s_t
         nav_growth = (1.0 + port_r) * (1.0 - cost_today)
@@ -152,10 +175,11 @@ def run_backtest(
                 "ret_gross": port_r,
                 "turnover": turnover,
                 "cost": cost_today,
-                "leverage": lev,
+                "interest": s_t * lever * lever_rate / 252.0,
+                "leverage": cur_L,
                 "exposure": s_t,
                 "cash": 1.0 - s_t,
-                **{a: s_t * w[i] for i, a in enumerate(assets)},
+                **{a: s_t * g[i] for i, a in enumerate(assets)},
             }
         )
 
