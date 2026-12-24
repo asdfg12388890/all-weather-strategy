@@ -59,6 +59,9 @@ def main() -> int:
     strategy_cfg = cfg["strategy"]
     erp_budgets = None
     erp_cfg = strategy_cfg.get("erp") or {}
+    rf_daily = None
+
+    macro_e = None
     if erp_cfg.get("enable"):
         from aw.erp import build_erp_budgets, erp_series, load_valuation
 
@@ -80,7 +83,22 @@ def main() -> int:
         print(f"[erp] 固定口径已启用：{erp_cfg.get('val_col')} / {erp_cfg.get('signal')} / "
               f"tilt {erp_cfg.get('tilt', 0.3)}，月度样本 {erp['q'].notna().sum()}")
 
-    strategy = run_backtest(prices, strategy_cfg, budgets=erp_budgets)
+    # 现金腿日收益：风险指数收缩仓位后，空仓部分按 1Y 国债日收益计息
+    if macro_e is not None and "rf_1Y" in macro_e.columns:
+        rf_daily = (macro_e["rf_1Y"] / 100.0 / 252.0).reindex(prices.index).ffill().fillna(0.0)
+
+    # 风险指数防御层：先跑一层带 ERP 基线取组合收益做探头输入，再生成冒险比例序列
+    risk_cfg = strategy_cfg.get("risk_index") or {}
+    risk_scale = None
+    if risk_cfg.get("enable"):
+        from aw.risk_index import build_combo_risk_scale
+
+        probe_base = run_backtest(prices, strategy_cfg, budgets=erp_budgets, rf_daily=rf_daily)
+        risk_scale = build_combo_risk_scale(prices, probe_base["ret_net"], risk_cfg)
+        print(f"[risk_index] 合成·全波动+相关性防御层已启用，降仓天数占比 "
+              f"{(risk_scale < 0.995).mean():.1%}")
+
+    strategy = run_backtest(prices, strategy_cfg, budgets=erp_budgets, exposure=risk_scale, rf_daily=rf_daily)
 
     bench_w = cfg.get("benchmark", {})
     benchmarks = {"60/40": buy_and_hold(prices, bench_w, cfg["strategy"].get("cost_bps", 20))}
