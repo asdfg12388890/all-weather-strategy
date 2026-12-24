@@ -245,7 +245,7 @@ figcaption{{text-align:center;color:#86909c;font-size:12px;margin-top:8px}}
 <h2>与基准对比</h2><div class="benches">{benches}</div>
 <h2>净值与回撤</h2>{imgs}
 <h2>平均权重</h2><div class="note">{avg_w}</div>
-<h2>说明</h2><div class="note">债券权重高不是配置失误，而是风险平价的必然结果：债券波动低，需要更大的资金量才能承担与股票相同的风险。实际波动低于目标值，是因为杠杆上限被设为 1.0，无法再加杠杆。</div>
+<h2>说明</h2><div class="note">债券资金权重高不等于风险贡献高：债券波动低，需要更大的资金量才能承担与股票相同的风险。风险指数改变组合敞口时，风险资产与现金之间的交易同样计入换手和成本。实际波动低于目标值，是因为杠杆上限被设为 1.0，无法再加杠杆。</div>
 </div></body></html>"""
 
     path = os.path.join(out_dir, "回测报告.html")

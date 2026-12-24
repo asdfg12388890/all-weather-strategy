@@ -10,7 +10,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .risk import estimate_cov, target_weights, trend_haircut_weights, vol_scalar, portfolio_vol
+from .risk import (
+    estimate_cov, target_weights, trend_haircut_weights, vol_scalar,
+    portfolio_vol, cap_normalize_weights, risk_cap_weights,
+)
 
 
 FREQ_MAP = {"M": "ME", "Q": "QE", "A": "YE", "Y": "YE", "W": "W"}
@@ -33,6 +36,7 @@ def run_backtest(
     exposure: pd.Series | None = None,
     rf_daily: pd.Series | None = None,
     lever_rate: float = 0.0,
+    cost_exposure_changes: bool = True,
 ) -> pd.DataFrame:
     """返回逐日记录：净值、权重、杠杆、换手、成本、融资利息。
 
@@ -41,6 +45,9 @@ def run_backtest(
     exposure：可选的每日冒险比例（0~1），风险指数控回撤层用；缺省 1.0 满仓。
     rf_daily：现金腿日收益序列，exposure<1 时空仓部分按此计息；缺省 0。
     lever_rate：超额杠杆部分的年化融资利率（小数），按日计提；0 表示不计利息。
+    cost_exposure_changes：是否对非调仓日的 exposure 变化计交易成本，缺省 True。
+    风险指数改变敞口等价于风险资产与现金之间的真实交易，必须计费；显式传
+    False 仅用于复现修复前结果或敏感性对照。
     """
     rets = prices.pct_change().replace([np.inf, -np.inf], np.nan).dropna()
     if rets.empty:
@@ -67,6 +74,8 @@ def run_backtest(
     trend_lookback = int(strategy.get("trend_lookback", 120))
     trend_haircut = float(strategy.get("trend_haircut", 0.5))
     trend_equity = list(strategy.get("trend_equity", ["沪深300", "中证500"]))
+    asset_caps = strategy.get("asset_caps", {})
+    risk_caps = strategy.get("risk_caps", {})
 
     sched = set(rebalance_dates(rets.index, strategy.get("rebalance", "Q")))
     assets = list(prices.columns)
@@ -98,6 +107,13 @@ def run_backtest(
                 trend_lookback, trend_equity, trend_haircut,
             )
             w = w_series.to_numpy()
+        if asset_caps:
+            caps = np.array([
+                min(max_w, float(asset_caps.get(a, max_w))) for a in assets
+            ], dtype=float)
+            w = cap_normalize_weights(w, caps, min_w)
+        if risk_caps:
+            w = risk_cap_weights(w, cov_df, risk_caps, assets=assets, min_w=min_w)
         if vol_target:
             L = vol_scalar(pd.Series(w, index=assets), cov_df, float(vol_target), max_lev)
         else:
@@ -166,6 +182,9 @@ def run_backtest(
             target = new_w.copy()
         else:
             g = g_drift
+            if cost_exposure_changes:
+                turnover = float(abs(s_t - s_prev) * np.abs(g_drift).sum())
+                cost_today = turnover * cost
 
         s_prev = s_t
         nav_growth = (1.0 + port_r) * (1.0 - cost_today)

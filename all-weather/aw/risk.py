@@ -108,6 +108,35 @@ def _cap_normalize(w: np.ndarray, max_w: float, min_w: float = 0.0) -> np.ndarra
     return w / w.sum()
 
 
+def cap_normalize_weights(w: np.ndarray, caps: np.ndarray, min_w: float = 0.0) -> np.ndarray:
+    """投影到权重和为 1、各资产上限不同的可行域；越界资产钉在上限。"""
+    w = np.asarray(w, dtype=float)
+    caps = np.asarray(caps, dtype=float)
+    if np.any(caps <= 0) or caps.sum() < 1.0 - 1e-12:
+        raise ValueError("单资产上限不可行：上限之和必须至少为 1")
+    w = np.clip(w, max(min_w, 0.0), caps)
+    total = w.sum()
+    if total <= 0:
+        raise ValueError("权重之和必须为正")
+    w = w / total
+    pinned = np.zeros(len(w), dtype=bool)
+    for _ in range(len(w) + 1):
+        over = (w > caps + 1e-12) & ~pinned
+        if not over.any():
+            break
+        w[over] = caps[over]
+        pinned |= over
+        free = ~pinned
+        gap = 1.0 - w[pinned].sum()
+        rest = w[free].sum()
+        if gap < -1e-10:
+            raise ValueError("权重上限不可行")
+        if not free.any():
+            break
+        w[free] = w[free] / rest * max(gap, 0.0) if rest > 0 else max(gap, 0.0) / free.sum()
+    return w / w.sum()
+
+
 def erc_weights(
     cov: np.ndarray,
     budget: np.ndarray | None = None,
@@ -201,6 +230,54 @@ def dual_layer_erc_weights(
         for j, i in enumerate(idx):
             w[i] += outer_map[name] * w_in[j]
     return _cap_normalize(w, max_w, min_w)
+
+
+def risk_cap_weights(
+    weights: np.ndarray,
+    cov: np.ndarray | pd.DataFrame,
+    risk_caps: dict[str, float] | np.ndarray,
+    assets: list[str] | None = None,
+    min_w: float = 0.0,
+) -> np.ndarray:
+    """在权重和为 1 的约束下，对指定资产施加风险贡献上限。
+
+    采用最小权重偏离目标：min ||w-w0||^2，约束 w_i(Sigma w)_i/(w'Sigma w)<=cap_i。
+    求解失败或约束未满足时显式报错，绝不静默返回越界结果。
+    """
+    cov_df = cov if isinstance(cov, pd.DataFrame) else pd.DataFrame(cov)
+    cols = list(cov_df.columns)
+    w0 = np.asarray(weights, dtype=float)
+    if assets is None:
+        assets = cols
+    if isinstance(risk_caps, dict):
+        caps = np.array([float(risk_caps.get(a, 1.0)) for a in assets])
+    else:
+        caps = np.asarray(risk_caps, dtype=float)
+    if len(caps) != len(w0) or np.any(caps <= 0) or np.any(caps > 1):
+        raise ValueError("风险贡献上限必须位于 (0,1] 且与资产数一致")
+    sigma = cov_df.to_numpy(dtype=float)
+
+    def rc(w):
+        var = float(w @ sigma @ w)
+        return w * (sigma @ w) / var if var > 0 else np.zeros(len(w))
+
+    constraints = [
+        {"type": "eq", "fun": lambda w: float(w.sum() - 1.0),
+         "jac": lambda w: np.ones(len(w))},
+        {"type": "ineq", "fun": lambda w: caps - rc(w)},
+    ]
+    res = minimize(
+        lambda w: float(np.sum((w - w0) ** 2)), w0,
+        jac=lambda w: 2.0 * (w - w0), method="SLSQP",
+        bounds=[(max(min_w, 0.0), 1.0)] * len(w0), constraints=constraints,
+        options={"maxiter": 1000, "ftol": 1e-12},
+    )
+    w = np.maximum(res.x, max(min_w, 0.0))
+    w = w / w.sum()
+    violation = float(np.max(rc(w) - caps))
+    if not res.success or violation > 1e-6:
+        raise RuntimeError(f"风险贡献约束求解失败: {res.message}, 越界={violation:.6g}")
+    return w
 
 
 def portfolio_vol(w: np.ndarray, cov: np.ndarray) -> float:
