@@ -44,7 +44,25 @@ def estimate_cov(returns: pd.DataFrame, method: str = "ewma", halflife: int = 12
         return ewma_cov(returns, halflife)
     if method == "shrink":
         return shrink_cov(returns)
+    if method == "lw":
+        return lw_cov(returns)
     return sample_cov(returns)
+
+
+def lw_cov(returns: pd.DataFrame) -> pd.DataFrame:
+    """Ledoit-Wolf 式收缩：样本协方差向对角平均方差收缩，收缩强度按数据偏差估计。"""
+    x = returns.to_numpy(dtype=float)
+    n, p = x.shape
+    xc = x - x.mean(axis=0)
+    S = (xc.T @ xc) / n
+    F = np.diag(np.diag(S))  # 目标：对角保留各资产自身方差，off-diagonal 收缩到 0
+    y = xc ** 2
+    beta_mat = (y.T @ y) / n - S ** 2
+    beta = float(np.sum(beta_mat) / p)
+    delta = float(np.sum((S - F) ** 2) / p)
+    shrink = float(np.clip(beta / max(delta, 1e-12), 0.0, 1.0))
+    C = (1.0 - shrink) * S + shrink * F
+    return pd.DataFrame(C * TRADING_DAYS, index=returns.columns, columns=returns.columns)
 
 
 def risk_contributions(w: np.ndarray, cov: np.ndarray) -> np.ndarray:
