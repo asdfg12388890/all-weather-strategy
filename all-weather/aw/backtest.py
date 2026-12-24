@@ -128,17 +128,18 @@ def run_backtest(
                 g = np.full(len(assets), 1.0 / len(assets))
                 cur_L = 1.0
 
-        # 相对权重随行情漂移（归一化到 1），杠杆维持上一日目标 L，不再被压回 1
+        # 先用昨日收盘持仓 g 计算今日收益，再按今日收益漂移权重（避免前视偏差）
         w_rel = g / g.sum() if g.sum() > 0 else g
-        w_rel = w_rel * (1.0 + r)
-        w_rel = np.where(w_rel > 0, w_rel, 0.0)
-        w_rel = w_rel / w_rel.sum() if w_rel.sum() > 0 else w_rel
         g_drift = w_rel * cur_L
 
         lever = max(cur_L - 1.0, 0.0)
         interest = lever * lever_rate / 252.0
 
         gross_r = float(g_drift @ r)
+        w_rel = w_rel * (1.0 + r)
+        w_rel = np.where(w_rel > 0, w_rel, 0.0)
+        w_rel = w_rel / w_rel.sum() if w_rel.sum() > 0 else w_rel
+        g_drift = w_rel * cur_L
         port_r = s_t * (gross_r - interest) + (1.0 - s_t) * cash_r
 
         turnover = 0.0

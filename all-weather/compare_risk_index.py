@@ -111,8 +111,8 @@ def run_block(px, tag):
 
 
 base_full = run_block(prices, "全样本")
-run_block(prices.loc["2009-03-01:"], "截短样本2009-03起")
-run_block(prices.loc["2017-01-01:"], "样本外2017起")
+run_block(prices.loc["2009-03-01":], "截短样本2009-03起")
+run_block(prices.loc["2017-01-01":], "样本外2017起")
 
 # 预警有效性：各口径降仓日 vs 满仓日的未来 20 日净收益
 print("\n=== 预警有效性（未来20日净收益，全样本）===")

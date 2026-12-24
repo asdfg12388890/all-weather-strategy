@@ -201,7 +201,7 @@ def _write_html(out_dir, strategy, benchmarks, config, table, chart_dir, rf: flo
             ("03_权重.png", "目标权重演变"),
             ("04_年度收益.png", "分年度收益对比"),
         ]
-        if os.path.exists(os.path.join(chart_dir, f)))
+        if os.path.exists(os.path.join(chart_dir, f))
     )
 
     wcols = [c for c in strategy.columns if c not in ("ret_gross", "ret_net", "turnover", "cost", "leverage", "nav", "interest", "exposure", "cash")]
