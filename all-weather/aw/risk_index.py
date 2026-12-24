@@ -134,6 +134,43 @@ def combine_scores(
     return combined.rename("score")
 
 
+def build_combo_risk_scale(
+    prices: pd.DataFrame,
+    port_ret: pd.Series,
+    params: dict | None = None,
+) -> pd.Series:
+    """正式流程封装：合成·全波动+相关性风险指数 -> 冒险比例序列 scale ∈ [1-max_cut, 1]。
+
+    prices：资产价格面板；port_ret：先跑一层基线组合得到的日净收益（全波动探头输入）。
+    params 可覆盖探头窗口、滞回阈值、最大降仓、冷却与平滑参数；缺省为已验证口径。
+    """
+    p = {
+        "vol_window": 90,
+        "corr_window": 60,
+        "min_periods": 252,
+        "thr_on": 0.82,
+        "thr_off": 0.70,
+        "max_cut": 0.35,
+        "hold": 20,
+        "smooth": 5,
+    }
+    if params:
+        p.update(params)
+
+    rets = prices.pct_change().dropna()
+    vol_score = build_vol_score(port_ret, window=p["vol_window"], min_periods=p["min_periods"])
+    corr_score = build_corr_score(rets, window=p["corr_window"], min_periods=p["min_periods"])
+    combo = combine_scores(vol_score, corr_score, mode="max")
+    return scale_hysteresis(
+        combo,
+        thr_on=p["thr_on"],
+        thr_off=p["thr_off"],
+        max_cut=p["max_cut"],
+        hold=p["hold"],
+        smooth=p["smooth"],
+    )
+
+
 def scale_hysteresis(
     score: pd.Series,
     thr_on: float = 0.82,
