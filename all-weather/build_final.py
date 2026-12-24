@@ -8,6 +8,8 @@ import pandas as pd
 from aw.backtest import buy_and_hold, run_backtest
 from aw.metrics import summarize, yearly_returns
 from aw.report import plot_equity, plot_drawdown, plot_weights, plot_yearly
+from aw.erp import load_valuation, erp_series, build_erp_budgets
+from aw.risk_index import build_combo_risk_scale
 
 base_panel = pd.read_csv("data/panel.csv", encoding="utf-8-sig")
 base_panel["date"] = pd.to_datetime(base_panel["date"])
@@ -24,10 +26,24 @@ rf = 0.0241
 
 # 基线：五资产 ERC
 res_base = run_backtest(base_panel, base_s)
-# 推荐版：七资产 + 趋势 MA200 折0.4
+# 推荐版：七资产 + 趋势 MA200 折0.4 + ERP 估值层 + 合成风险指数防御层
 final_s = {**base_s, "trend_enable": True, "trend_lookback": 200, "trend_haircut": 0.4,
            "trend_equity": ["沪深300", "中证500"]}
-res_final = run_backtest(panel7, final_s)
+
+macro = pd.read_csv("data/macro.csv", encoding="utf-8-sig")
+macro["date"] = pd.to_datetime(macro["date"])
+macro = macro.set_index("date").sort_index()
+valuation = load_valuation("data/valuation.csv")
+erp = erp_series(valuation, macro, val_col="pe_ttm_300", signal="pct")
+equity = final_s.get("trend_equity", ["沪深300", "中证500"])
+erp_budgets = build_erp_budgets(list(panel7.columns), erp, equity, tilt=0.3)
+rf_daily = (macro["rf_1Y"] / 100.0 / 252.0).reindex(panel7.index).ffill().fillna(rf / 252.0)
+
+risk_params = {"vol_window": 90, "corr_window": 60, "min_periods": 252,
+               "thr_on": 0.82, "thr_off": 0.70, "max_cut": 0.35, "hold": 20, "smooth": 5}
+probe_base = run_backtest(panel7, final_s, budgets=erp_budgets, rf_daily=rf_daily)
+risk_scale = build_combo_risk_scale(panel7, probe_base["ret_net"], risk_params)
+res_final = run_backtest(panel7, final_s, budgets=erp_budgets, exposure=risk_scale, rf_daily=rf_daily)
 
 bench6040 = buy_and_hold(panel7, cfg["benchmark"], base_s.get("cost_bps", 20))
 bench300 = buy_and_hold(panel7, {"沪深300": 1.0}, 0)
@@ -62,6 +78,8 @@ final_cfg["assets"] = [
     {"name": "沪铜", "code": "CU", "kind": "index", "note": "沪铜期货指数"},
     {"name": "豆粕", "code": "M", "kind": "index", "note": "豆粕指数"},
 ]
+final_s["erp"] = {"enable": True, "val_col": "pe_ttm_300", "signal": "pct", "tilt": 0.3}
+final_s["risk_index"] = {"enable": True, "mode": "vol_corr_max", **risk_params}
 final_cfg["strategy"] = final_s
 final_cfg["panel_file"] = "panel7.csv"
 with open("config_final.json", "w", encoding="utf-8") as fh:
