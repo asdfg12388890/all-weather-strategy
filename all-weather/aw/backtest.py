@@ -25,15 +25,26 @@ def run_backtest(
     strategy: dict,
     fixed_weights: dict | None = None,
     budgets: pd.DataFrame | None = None,
+    exposure: pd.Series | None = None,
+    rf_daily: pd.Series | None = None,
 ) -> pd.DataFrame:
     """返回逐日记录：净值、权重、杠杆、换手、成本。
 
     budgets：可选的月度风险预算表（行=日期，列=资产）。给出时 ERC 按该预算分配，
     对应"四象限动态倾斜"版本；不给则是经典等风险贡献。
+    exposure：可选的每日冒险比例（0~1），风险指数控回撤层用；缺省 1.0 满仓。
+    rf_daily：现金腿日收益序列，exposure<1 时空仓部分按此计息；缺省 0。
     """
     rets = prices.pct_change().replace([np.inf, -np.inf], np.nan).dropna()
     if rets.empty:
         raise ValueError("价格序列太短")
+
+    exposure_s = pd.Series(1.0, index=rets.index)
+    if exposure is not None:
+        exposure_s = exposure.reindex(rets.index).ffill().fillna(1.0).clip(0.0, 1.0)
+    cash_s = pd.Series(0.0, index=rets.index)
+    if rf_daily is not None:
+        cash_s = rf_daily.reindex(rets.index).ffill().fillna(0.0)
 
     lookback = int(strategy.get("lookback", 252))
     cost = float(strategy.get("cost_bps", 20)) / 1e4
@@ -61,6 +72,7 @@ def run_backtest(
 
     w = None
     target = None
+    s_prev = 1.0
     records = []
 
     def budget_at(date) -> np.ndarray | None:
@@ -74,6 +86,8 @@ def run_backtest(
 
     for t, date in enumerate(rets.index):
         r = rets.iloc[t].to_numpy(dtype=float)
+        s_t = float(exposure_s.iloc[t])
+        cash_r = float(cash_s.iloc[t])
 
         if w is None:
             # 首个交易日建仓：用调仓日之前的历史估权重，不足则等权
@@ -88,21 +102,22 @@ def run_backtest(
             else:
                 w = np.full(len(assets), 1.0 / len(assets))
 
-        port_r = float(w @ r)
-        # 权重随行情自然漂移
-        w = w * (1.0 + r)
-        if w.sum() > 0:
-            w = w / w.sum()
+        # 权重随行情自然漂移（风险资产内部归一化）
+        w_drift = w * (1.0 + r)
+        if w_drift.sum() > 0:
+            w_drift = w_drift / w_drift.sum()
+
+        port_r = s_t * float(w @ r) + (1.0 - s_t) * cash_r
 
         turnover = 0.0
         cost_today = 0.0
-        lev = float(w.sum())
+        lev = s_t
 
         need_rebal = False
         if date in sched and t >= lookback:
             need_rebal = True
         elif drift_thr is not None and target is not None:
-            if float(np.max(np.abs(w - target))) > float(drift_thr):
+            if float(np.max(np.abs(w_drift - target))) > float(drift_thr):
                 need_rebal = True
 
         if need_rebal:
@@ -120,12 +135,15 @@ def run_backtest(
                 if vol_target:
                     cov_df = estimate_cov(hist, cov_method, halflife)
                     new_w = new_w * vol_scalar(pd.Series(new_w, index=assets), cov_df, float(vol_target), max_lev)
-            turnover = float(np.abs(new_w - w).sum())
+            turnover = float(np.abs(s_t * new_w - s_prev * w_drift).sum())
             cost_today = turnover * cost
             w = new_w
             target = new_w.copy()
-            lev = float(w.sum())
+            lev = s_t
+        else:
+            w = w_drift
 
+        s_prev = s_t
         nav_growth = (1.0 + port_r) * (1.0 - cost_today)
 
         records.append(
@@ -135,7 +153,9 @@ def run_backtest(
                 "turnover": turnover,
                 "cost": cost_today,
                 "leverage": lev,
-                **{a: w[i] for i, a in enumerate(assets)},
+                "exposure": s_t,
+                "cash": 1.0 - s_t,
+                **{a: s_t * w[i] for i, a in enumerate(assets)},
             }
         )
 
