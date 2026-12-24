@@ -1,3 +1,0 @@
-"""docstring test"""
-x = {"a": "b", "c": "d"}
-html = f"""<div class="x">{y}</div>"""
