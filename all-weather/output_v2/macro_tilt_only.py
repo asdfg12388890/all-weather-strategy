@@ -1,5 +1,5 @@
 """
-宏观三层 tilt 全叠加 · 独立模块（数据最好的宏观版本）
+宏观三层 tilt 全叠加 · 独立自包含模块（数据最好的宏观版本）
 ====================================================================
 把「三维金字塔」宏观三层单独抽出来，做成一份干净、自包含、可直接运行的脚本。
 采用实测中宏观回测夏普最高的一版：三层 tilt 全叠加（战略 + 战术 + 扰动，
@@ -14,7 +14,12 @@
 可直接乘到任何防御底座的 ERC 权重上；本文件独立运行时给出「纯宏观（无刹车）」
 主结果，并附叠加全波动/下行刹车的对照，方便看宏观在完整组合里的位置。
 
-一条命令复现：python3 macro_tilt_only.py
+依赖仅为本仓库自带内容：
+  - all-weather/aw/（risk.py、backtest.py、metrics.py）
+  - all-weather/data/（panel7.csv、macro.csv、bis_china_credit_gap.csv、
+                       bis_china_house_price.csv、gpr_monthly.csv）
+
+一条命令复现（在仓库根目录）：python3 all-weather/macro_tilt/macro_tilt_only.py
 """
 from __future__ import annotations
 import os
@@ -22,24 +27,138 @@ import sys
 import numpy as np
 import pandas as pd
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(BASE)
-SRC = os.path.join(ROOT, "03_源代码")
-DATA = os.path.join(ROOT, "数据")
+BASE = os.path.dirname(os.path.abspath(__file__))       # all-weather/macro_tilt
+ROOT = os.path.dirname(BASE)                             # all-weather
+SRC = ROOT                                               # aw/ 所在目录
+DATA = os.path.join(ROOT, "data")                        # 统一数据目录
 OUT = os.path.join(BASE, "输出")
 sys.path.insert(0, SRC)
-sys.path.insert(0, BASE)
 
-import downside_risk_final as m
-import risk_index_merged as mg
 from aw.risk import target_weights, estimate_cov, vol_scalar
 from aw.backtest import rebalance_dates
+from aw.metrics import summarize
 
-ASSETS = m.ASSETS
-STRATEGY = m.STRATEGY
-RF = m.RF
+ASSETS = ["沪深300", "中证500", "国债", "黄金", "商品", "沪铜", "豆粕"]
+RF = 0.024
+STRATEGY = {
+    "mode": "erc", "vol_target": 0.06, "max_leverage": 1.0,
+    "max_weight": 0.60, "min_weight": 0.0, "lookback": 252,
+    "cov_method": "ewma", "cov_halflife": 126, "rebalance": "Q",
+    "cost_bps": 20, "warmup": 252,
+}
+# 风险刹车对照参数（与风险回撤最终版完全一致）
+FULL_WIN = 90
+FULL_MAX_CUT = 0.30
+DOWN_HALFLIFE = 45
+DOWN_MAR = 0.0
+DOWN_MAX_CUT = 0.35
+THR_ON = 0.82
+THR_OFF = 0.70
+HOLD = 20
+SMOOTH = 5
 role = {"沪深300": "股票", "中证500": "股票", "国债": "债券", "黄金": "黄金",
         "商品": "商品", "沪铜": "商品", "豆粕": "商品"}
+
+
+# ============================ 数据与绩效（自包含） ============================
+def load_data():
+    p = pd.read_csv(os.path.join(DATA, "panel7.csv"), encoding="utf-8-sig")
+    p["date"] = pd.to_datetime(p["date"])
+    prices = p.set_index("date").sort_index()[ASSETS]
+    m = pd.read_csv(os.path.join(DATA, "macro.csv"), encoding="utf-8-sig")
+    m["date"] = pd.to_datetime(m["date"])
+    m = m.set_index("date").sort_index()
+    rf_daily = (m["rf_1Y"] / 100.0 / 252.0).reindex(prices.index).ffill().fillna(RF / 252.0)
+    return prices, m, rf_daily
+
+
+def evaluate(name: str, df: pd.DataFrame) -> dict:
+    m = summarize(df["nav"], turnover=df.get("turnover"), rf=RF)
+    m["方案"] = name
+    m["平均仓位"] = float(df["exposure"].mean())
+    m["降仓天数占比"] = float((df["exposure"] < 0.995).mean())
+    dd = df["nav"] / df["nav"].cummax() - 1.0
+    m["2008最大回撤"] = float(dd[dd.index.year == 2008].min()) if 2008 in dd.index.year else np.nan
+    y = df["nav"].resample("YE").last()
+    prev = y.shift(1); prev.iloc[0] = df["nav"].iloc[0]
+    yrret = y / prev - 1.0
+    if 2008 in yrret.index.year:
+        m["2008年"] = float(yrret[yrret.index.year == 2008].iloc[0])
+    return m
+
+
+# ============================ 风险温度计（仅作对照） ============================
+def rolling_port_vol(rets: pd.DataFrame, window: int = FULL_WIN) -> pd.Series:
+    return rets.mean(axis=1).rolling(window).std() * np.sqrt(252)
+
+
+def rolling_downside_vol(port_r: pd.Series, halflife: int = DOWN_HALFLIFE,
+                         mar: float = DOWN_MAR) -> pd.Series:
+    lam = 0.5 ** (1.0 / halflife)
+    d = np.minimum(port_r.to_numpy(dtype=float) - mar, 0.0)
+    dsq = pd.Series(d ** 2, index=port_r.index).ewm(alpha=1 - lam, adjust=False).mean()
+    return np.sqrt(dsq * 2.0 * 252.0)
+
+
+def expanding_pct(s: pd.Series, min_periods: int = 252) -> pd.Series:
+    arr = s.to_numpy(dtype=float)
+    n = len(arr)
+    out = np.full(n, np.nan)
+    for t in range(min_periods - 1, n):
+        hist = arr[:t + 1]
+        hist = hist[~np.isnan(hist)]
+        cur = arr[t]
+        if np.isnan(cur) or len(hist) < min_periods:
+            continue
+        out[t] = (hist <= cur).mean()
+    return pd.Series(out, index=s.index)
+
+
+def build_score_full(rets: pd.DataFrame, window: int = FULL_WIN) -> pd.Series:
+    return expanding_pct(rolling_port_vol(rets, window), max(252, window * 2)).rename("score_full")
+
+
+def build_score_downside(rets: pd.DataFrame, halflife: int = DOWN_HALFLIFE,
+                         mar: float = DOWN_MAR) -> pd.Series:
+    port_r = rets.mean(axis=1)
+    return expanding_pct(rolling_downside_vol(port_r, halflife, mar),
+                         max(252, halflife * 4)).rename("score_down")
+
+
+def scale_hysteresis(score: pd.Series, thr_on: float = THR_ON, thr_off: float = THR_OFF,
+                     max_cut: float = 0.30, hold: int = HOLD, smooth: int = SMOOTH) -> pd.Series:
+    """滞回双阈值 + 冷却期 + 平滑，最后 shift(1) 防未来函数。"""
+    n = len(score)
+    level = np.zeros(n)
+    last_change = -10 ** 9
+    cur = 0.0
+    s = score.to_numpy(dtype=float)
+    for t in range(n):
+        v = s[t]
+        if np.isnan(v):
+            level[t] = cur
+            continue
+        if t - last_change < hold:
+            level[t] = cur
+            continue
+        if cur == 0.0 and v >= thr_on:
+            new = 1.0 if v >= thr_on + (1 - thr_on) * 0.5 else 0.5
+        elif cur > 0.0 and v <= thr_off:
+            new = 0.0
+        elif cur == 0.5 and v >= thr_on + (1 - thr_on) * 0.5:
+            new = 1.0
+        elif cur == 1.0 and v <= thr_on:
+            new = 0.5
+        else:
+            new = cur
+        if new != cur:
+            cur = new
+            last_change = t
+        level[t] = cur
+    raw = pd.Series(1.0 - max_cut * level, index=score.index)
+    if smooth > 1:
+        raw = raw.rolling(smooth, min_periods=1).mean()
+    return raw.shift(1)
 
 
 # ============================ 战略层：BIS 金融周期 ============================
@@ -247,17 +366,17 @@ def run_backtest(prices, rf_daily, scale=None, budgets=None):
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    prices, mc, rf_daily = m.load_data()
+    prices, mc, rf_daily = load_data()
     rets = prices.pct_change().replace([np.inf, -np.inf], np.nan).dropna()
     macro_tilt, cover = build_macro_tilt(prices, mc)
 
     # 防御底座（仅作对照，宏观本身不降总仓）
-    scaleB = mg.scale_hysteresis(
-        mg.build_score_downside(rets, mg.DOWN_HALFLIFE, mg.DOWN_MAR),
-        mg.THR_ON, mg.THR_OFF, mg.DOWN_MAX_CUT, mg.HOLD, mg.SMOOTH)
-    scaleA = mg.scale_hysteresis(
-        mg.build_score_full(rets, mg.FULL_WIN),
-        mg.THR_ON, mg.THR_OFF, mg.FULL_MAX_CUT, mg.HOLD, mg.SMOOTH)
+    scaleB = scale_hysteresis(
+        build_score_downside(rets, DOWN_HALFLIFE, DOWN_MAR),
+        THR_ON, THR_OFF, DOWN_MAX_CUT, HOLD, SMOOTH)
+    scaleA = scale_hysteresis(
+        build_score_full(rets, FULL_WIN),
+        THR_ON, THR_OFF, FULL_MAX_CUT, HOLD, SMOOTH)
 
     plans = [
         ("基线 7 资产 ERC（无宏观、无刹车）", None, None),
@@ -271,7 +390,7 @@ if __name__ == "__main__":
     print("=" * 100)
     for name, sc, bud in plans:
         df = run_backtest(prices, rf_daily, sc, bud)
-        mm = m.evaluate(name, df)
+        mm = evaluate(name, df)
         mm["方案"] = name
         res.append(mm)
         print(f"  {name:40s} 年化{mm['年化收益']*100:5.2f}% 夏普{mm['夏普比率']:.4f} "
